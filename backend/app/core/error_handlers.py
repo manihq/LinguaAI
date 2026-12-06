@@ -55,7 +55,8 @@ async def http_error_handler(_: Request, exc: StarletteHTTPException) -> JSONRes
         return error_response(404, ErrorCode.NOT_FOUND.value, "The requested resource was not found.")
     if exc.status_code == 405:
         return error_response(405, ErrorCode.VALIDATION_ERROR.value, "This method is not allowed for this endpoint.")
-    return error_response(exc.status_code, ErrorCode.INTERNAL_ERROR.value if exc.status_code >= 500 else ErrorCode.VALIDATION_ERROR.value, "The request could not be processed.")
+    code = ErrorCode.INTERNAL_ERROR if exc.status_code >= 500 else ErrorCode.VALIDATION_ERROR
+    return error_response(exc.status_code, code.value, "The request could not be processed.")
 
 
 async def unhandled_error_handler(_: Request, exc: Exception) -> JSONResponse:
