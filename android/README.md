@@ -3,6 +3,12 @@
 Kotlin + Jetpack Compose translation app. It sends text to the LinguaAI backend and shows the AI translation
 with loading, success and error states. The app never contains an OpenAI key; it only knows the backend URL.
 
+<p align="center">
+  <img src="../docs/screenshots/02-translation.png" width="220" alt="Translation" />
+  <img src="../docs/screenshots/06-dark.png" width="220" alt="Dark theme" />
+  <img src="../docs/screenshots/04-error.png" width="220" alt="Error" />
+</p>
+
 ## Features
 
 - Source and target language pickers (searchable bottom sheets, 36 languages + Auto Detect)

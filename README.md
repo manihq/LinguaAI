@@ -6,6 +6,20 @@
 AI-powered translation for Android. A Jetpack Compose + Material 3 app sends text to a Python FastAPI backend,
 which translates it with OpenAI and returns the result. The OpenAI API key lives only on the server.
 
+<p align="center">
+  <img src="docs/screenshots/01-idle.png" width="200" alt="Start screen" />
+  <img src="docs/screenshots/02-translation.png" width="200" alt="English to Tamil translation" />
+  <img src="docs/screenshots/06-dark.png" width="200" alt="Dark theme with auto-detect" />
+  <img src="docs/screenshots/07-language-picker.png" width="200" alt="Language picker" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/03-loading.png" width="200" alt="Loading" />
+  <img src="docs/screenshots/04-error.png" width="200" alt="Error with retry" />
+  <img src="docs/screenshots/05-offline.png" width="200" alt="Offline" />
+</p>
+
+Screenshots are captured on an emulator by the [Android UI tests](.github/workflows/android-ui.yml) workflow.
+
 ```mermaid
 flowchart LR
     subgraph Android["Android app (Kotlin)"]
