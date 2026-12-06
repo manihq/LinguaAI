@@ -1,0 +1,16 @@
+<resources>
+    <color name="brand_primary">#5B4BDB</color>
+    <color name="splash_background">#F8F7FD</color>
+
+    <style name="Theme.LinguaAI" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/splash_background</item>
+    </style>
+
+    <style name="Theme.LinguaAI.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.LinguaAI</item>
+    </style>
+</resources>
