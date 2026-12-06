@@ -1,0 +1,17 @@
+[project]
+name = "linguaai-backend"
+version = "1.0.0"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 160
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "B"]
+# FastAPI uses Depends() in argument defaults by design.
+ignore = ["B008"]
