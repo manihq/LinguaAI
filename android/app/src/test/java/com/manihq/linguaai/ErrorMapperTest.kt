@@ -22,6 +22,10 @@ class ErrorMapperTest {
         assertEquals(ErrorType.SERVICE_UNAVAILABLE, mapper.fromCode("SERVICE_UNAVAILABLE"))
         assertEquals(ErrorType.INVALID_API_CONFIGURATION, mapper.fromCode("INVALID_API_CONFIGURATION"))
         assertEquals(ErrorType.TRANSLATION_FAILED, mapper.fromCode("TRANSLATION_FAILED"))
+        assertEquals(ErrorType.UNSUPPORTED_IMAGE, mapper.fromCode("UNSUPPORTED_IMAGE_TYPE"))
+        assertEquals(ErrorType.IMAGE_TOO_LARGE, mapper.fromCode("IMAGE_TOO_LARGE"))
+        assertEquals(ErrorType.NO_TEXT_IN_IMAGE, mapper.fromCode("NO_TEXT_IN_IMAGE"))
+        assertEquals(ErrorType.UNSUPPORTED_IMAGE, mapper.fromStatus(415))
     }
 
     @Test

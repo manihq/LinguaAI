@@ -20,6 +20,13 @@ enum class ErrorType(val retryable: Boolean) {
     UNAUTHORIZED(false),
     TRANSLATION_FAILED(true),
     UNKNOWN_ERROR(true),
+
+    // Image translation
+    UNSUPPORTED_IMAGE(false),
+    IMAGE_TOO_LARGE(false),
+    NO_TEXT_IN_IMAGE(false),
+    /** The picked image couldn't be opened or decoded on the device. */
+    IMAGE_UNREADABLE(false),
 }
 
 sealed interface TranslationResult {

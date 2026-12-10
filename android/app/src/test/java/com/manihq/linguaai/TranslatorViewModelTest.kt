@@ -2,6 +2,9 @@ package com.manihq.linguaai
 
 import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
+import com.manihq.linguaai.data.image.ImageReadException
+import com.manihq.linguaai.data.image.ImageReader
+import com.manihq.linguaai.data.image.PreparedImage
 import com.manihq.linguaai.data.network.NetworkMonitor
 import com.manihq.linguaai.data.repository.TranslationRepository
 import com.manihq.linguaai.domain.ErrorType
@@ -24,6 +27,7 @@ import org.junit.Test
 
 private class FakeRepository : TranslationRepository {
     val calls = mutableListOf<Triple<String, String, String>>()
+    val imageCalls = mutableListOf<Triple<PreparedImage, String, String>>()
     var next: CompletableDeferred<TranslationResult> = CompletableDeferred()
 
     override suspend fun translate(text: String, sourceLanguage: String, targetLanguage: String): TranslationResult {
@@ -31,8 +35,24 @@ private class FakeRepository : TranslationRepository {
         return next.await()
     }
 
+    override suspend fun translateImage(image: PreparedImage, sourceLanguage: String, targetLanguage: String): TranslationResult {
+        imageCalls += Triple(image, sourceLanguage, targetLanguage)
+        return next.await()
+    }
+
     fun respond(result: TranslationResult) {
         next.complete(result)
+    }
+}
+
+private class FakeImageReader : ImageReader {
+    val reads = mutableListOf<String>()
+    var failWith: ImageReadException? = null
+
+    override suspend fun read(uri: String): PreparedImage {
+        reads += uri
+        failWith?.let { throw it }
+        return PreparedImage(uri.toByteArray(), "image/jpeg")
     }
 }
 
@@ -47,9 +67,10 @@ class TranslatorViewModelTest {
 
     private val repository = FakeRepository()
     private val network = FakeNetwork()
+    private val imageReader = FakeImageReader()
     private val tamil = Translation("How are you?", "நீங்கள் எப்படி இருக்கிறீர்கள்?", "English", "Tamil")
 
-    private fun viewModel(saved: SavedStateHandle = SavedStateHandle()) = TranslatorViewModel(repository, network, saved)
+    private fun viewModel(saved: SavedStateHandle = SavedStateHandle()) = TranslatorViewModel(repository, network, imageReader, saved)
 
     @Test
     fun `starts idle with default languages`() = runTest {
@@ -249,5 +270,153 @@ class TranslatorViewModelTest {
         repository.respond(TranslationResult.Failure(ErrorType.RATE_LIMIT_EXCEEDED, retryAfterSeconds = 12))
         advanceUntilIdle()
         assertEquals(TranslationUiState.Error(ErrorType.RATE_LIMIT_EXCEEDED, 12), vm.state.value.translation)
+    }
+
+    // ---- Image translation ----
+
+    private val photo = "content://media/picker/0/photo/1"
+    private val exitSign = Translation("EXIT", "வெளியேறு", "English", "Tamil")
+
+    @Test
+    fun `a picked image can be translated without any text`() = runTest {
+        val vm = viewModel()
+        assertFalse(vm.state.value.canTranslate)
+
+        vm.onImageSelected(photo)
+        assertTrue(vm.state.value.isImageMode)
+        assertTrue(vm.state.value.canTranslate)
+
+        vm.translate()
+        assertEquals(TranslationUiState.Loading, vm.state.value.translation)
+        runCurrent()
+        repository.respond(TranslationResult.Success(exitSign))
+        advanceUntilIdle()
+
+        assertEquals(listOf(photo), imageReader.reads)
+        val (sent, source, target) = repository.imageCalls.single()
+        assertEquals(photo, String(sent.bytes))
+        assertEquals("English" to "Tamil", source to target)
+        assertTrue("the text endpoint is not used", repository.calls.isEmpty())
+        assertEquals(TranslationUiState.Success(exitSign, image = photo), vm.state.value.translation)
+        assertFalse(vm.state.value.isResultStale)
+    }
+
+    @Test
+    fun `an unreadable image is an error and nothing is uploaded`() = runTest {
+        imageReader.failWith = ImageReadException("permission revoked")
+        val vm = viewModel()
+        vm.onImageSelected(photo)
+        vm.translate()
+        advanceUntilIdle()
+
+        assertEquals(TranslationUiState.Error(ErrorType.IMAGE_UNREADABLE), vm.state.value.translation)
+        assertTrue(repository.imageCalls.isEmpty())
+    }
+
+    @Test
+    fun `image translation still rejects identical languages and offline use`() = runTest {
+        val vm = viewModel()
+        vm.onImageSelected(photo)
+        vm.onTargetLanguageChange("English")
+        vm.translate()
+        assertEquals(TranslationUiState.Error(ErrorType.SAME_LANGUAGES), vm.state.value.translation)
+
+        vm.onTargetLanguageChange("Tamil")
+        network.flow.value = false
+        vm.translate()
+        advanceUntilIdle()
+        assertEquals(TranslationUiState.Error(ErrorType.NETWORK_ERROR), vm.state.value.translation)
+        assertTrue(imageReader.reads.isEmpty())
+    }
+
+    @Test
+    fun `the same image is not sent twice, a new image is`() = runTest {
+        val vm = viewModel()
+        vm.onImageSelected(photo)
+        vm.translate()
+        runCurrent()
+        repository.respond(TranslationResult.Success(exitSign))
+        advanceUntilIdle()
+
+        vm.translate()
+        advanceUntilIdle()
+        assertEquals(1, repository.imageCalls.size)
+
+        val other = "content://media/picker/0/photo/2"
+        vm.onImageSelected(other)
+        assertTrue("old result is marked stale", vm.state.value.isResultStale)
+        repository.next = kotlinx.coroutines.CompletableDeferred()
+        vm.translate()
+        runCurrent()
+        repository.respond(TranslationResult.Success(exitSign))
+        advanceUntilIdle()
+        assertEquals(listOf(photo, other), imageReader.reads)
+        assertEquals(TranslationUiState.Success(exitSign, image = other), vm.state.value.translation)
+    }
+
+    @Test
+    fun `removing the image returns to text mode and clears its result but keeps typed text`() = runTest {
+        val vm = viewModel()
+        vm.onInputChange("Good morning")
+        vm.onImageSelected(photo)
+        vm.translate()
+        runCurrent()
+        repository.respond(TranslationResult.Success(exitSign))
+        advanceUntilIdle()
+
+        vm.removeImage()
+        val state = vm.state.value
+        assertFalse(state.isImageMode)
+        assertEquals(TranslationUiState.Idle, state.translation)
+        assertEquals("Good morning", state.input)
+    }
+
+    @Test
+    fun `swap after an image translation continues as text`() = runTest {
+        val vm = viewModel()
+        vm.onImageSelected(photo)
+        vm.translate()
+        runCurrent()
+        repository.respond(TranslationResult.Success(exitSign))
+        advanceUntilIdle()
+
+        vm.swapLanguages()
+        val state = vm.state.value
+        assertEquals(null, state.image)
+        assertEquals("வெளியேறு", state.input)
+        assertEquals("Tamil" to "English", state.sourceLanguage to state.targetLanguage)
+    }
+
+    @Test
+    fun `cancelling an image translation keeps the image`() = runTest {
+        val vm = viewModel()
+        vm.onImageSelected(photo)
+        vm.translate()
+        runCurrent()
+        vm.cancel()
+        advanceUntilIdle()
+
+        assertEquals(TranslationUiState.Idle, vm.state.value.translation)
+        assertEquals(photo, vm.state.value.image)
+    }
+
+    @Test
+    fun `picking an image while a request runs is ignored`() = runTest {
+        val vm = viewModel()
+        vm.onInputChange("Hello")
+        vm.translate()
+        vm.onImageSelected(photo)
+        assertEquals(null, vm.state.value.image)
+    }
+
+    @Test
+    fun `the picked image survives process death`() = runTest {
+        val saved = SavedStateHandle()
+        viewModel(saved).onImageSelected(photo)
+        assertEquals(photo, viewModel(saved).state.value.image)
+
+        val restored = viewModel(saved)
+        restored.clear()
+        assertEquals(null, viewModel(saved).state.value.image)
     }
 }

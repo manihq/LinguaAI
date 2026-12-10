@@ -21,6 +21,9 @@ class ErrorMapper @Inject constructor() {
         "INVALID_API_CONFIGURATION" -> ErrorType.INVALID_API_CONFIGURATION
         "UNAUTHORIZED" -> ErrorType.UNAUTHORIZED
         "TRANSLATION_FAILED" -> ErrorType.TRANSLATION_FAILED
+        "UNSUPPORTED_IMAGE_TYPE" -> ErrorType.UNSUPPORTED_IMAGE
+        "IMAGE_TOO_LARGE" -> ErrorType.IMAGE_TOO_LARGE
+        "NO_TEXT_IN_IMAGE" -> ErrorType.NO_TEXT_IN_IMAGE
         else -> fromStatus(httpStatus)
     }
 
@@ -28,6 +31,7 @@ class ErrorMapper @Inject constructor() {
     fun fromStatus(httpStatus: Int?): ErrorType = when (httpStatus) {
         401, 403 -> ErrorType.UNAUTHORIZED
         413 -> ErrorType.INPUT_TOO_LONG
+        415 -> ErrorType.UNSUPPORTED_IMAGE
         400, 422 -> ErrorType.VALIDATION_ERROR
         429 -> ErrorType.RATE_LIMIT_EXCEEDED
         502 -> ErrorType.TRANSLATION_FAILED

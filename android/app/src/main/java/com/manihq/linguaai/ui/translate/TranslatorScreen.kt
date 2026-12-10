@@ -1,5 +1,9 @@
 package com.manihq.linguaai.ui.translate
 
+import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
@@ -13,10 +17,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,10 +40,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.GTranslate
+import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Translate
@@ -49,6 +57,7 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -67,6 +76,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -77,8 +87,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -91,12 +105,15 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.manihq.linguaai.R
+import com.manihq.linguaai.data.image.decodeScaled
 import com.manihq.linguaai.domain.ErrorType
 import com.manihq.linguaai.domain.Languages
 import com.manihq.linguaai.domain.Translation
 import com.manihq.linguaai.ui.theme.InputTextStyle
 import com.manihq.linguaai.ui.theme.LinguaTheme
 import com.manihq.linguaai.ui.theme.TranslationTextStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.NumberFormat
 
 @Composable
@@ -104,6 +121,10 @@ fun TranslatorRoute(viewModel: TranslatorViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
+    // System photo picker: no storage permission needed, and the app only sees the one photo picked.
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { viewModel.onImageSelected(it.toString()) }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -126,6 +147,8 @@ fun TranslatorRoute(viewModel: TranslatorViewModel = hiltViewModel()) {
             onRetry = viewModel::retry,
             onCancel = viewModel::cancel,
             onCopied = viewModel::onCopied,
+            onAddImage = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onRemoveImage = viewModel::removeImage,
         ),
     )
 }
@@ -140,6 +163,8 @@ data class TranslatorActions(
     val onRetry: () -> Unit = {},
     val onCancel: () -> Unit = {},
     val onCopied: () -> Unit = {},
+    val onAddImage: () -> Unit = {},
+    val onRemoveImage: () -> Unit = {},
 )
 
 private enum class Picker { SOURCE, TARGET }
@@ -266,7 +291,6 @@ private fun LanguageBar(state: TranslatorUiState, onSourceClick: () -> Unit, onT
 @Composable
 private fun InputCard(state: TranslatorUiState, actions: TranslatorActions) {
     val scheme = MaterialTheme.colorScheme
-    val format = remember { NumberFormat.getIntegerInstance() }
     Card(
         colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLowest),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
@@ -276,38 +300,55 @@ private fun InputCard(state: TranslatorUiState, actions: TranslatorActions) {
             Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 LanguagePill(state.sourceLanguage, scheme.secondaryContainer, scheme.onSecondaryContainer)
                 Spacer(Modifier.weight(1f))
-                AnimatedVisibility(state.input.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) {
+                AnimatedVisibility(!state.isImageMode, enter = fadeIn(), exit = fadeOut()) {
+                    IconButton(onClick = actions.onAddImage, enabled = !state.isLoading, modifier = Modifier.testTag("addImage")) {
+                        Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = stringResource(R.string.add_image))
+                    }
+                }
+                AnimatedVisibility(state.input.isNotEmpty() && !state.isImageMode, enter = fadeIn(), exit = fadeOut()) {
                     IconButton(onClick = actions.onClear, enabled = !state.isLoading) {
                         Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.clear_input))
                     }
                 }
             }
-            TextField(
-                value = state.input,
-                onValueChange = actions.onInputChange,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp).testTag("input"),
-                textStyle = InputTextStyle.copy(color = scheme.onSurface),
-                placeholder = { Text(stringResource(R.string.input_placeholder), style = InputTextStyle, color = scheme.onSurfaceVariant.copy(alpha = 0.7f)) },
-                isError = state.isOverLimit,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    errorContainerColor = Color.Transparent,
-                    disabledContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    errorIndicatorColor = Color.Transparent,
-                ),
-                minLines = 5,
-            )
-            Text(
-                text = stringResource(R.string.char_count, format.format(state.charCount), format.format(state.maxChars)),
-                style = MaterialTheme.typography.labelMedium,
-                color = if (state.isOverLimit) scheme.error else scheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.End).padding(horizontal = 20.dp).testTag("charCount"),
-            )
+            val image = state.image
+            if (image != null) {
+                ImageInput(image, targetLanguage = state.targetLanguage, enabled = !state.isLoading, onRemove = actions.onRemoveImage)
+            } else {
+                TextInput(state, actions)
+            }
         }
     }
+}
+
+@Composable
+private fun ColumnScope.TextInput(state: TranslatorUiState, actions: TranslatorActions) {
+    val scheme = MaterialTheme.colorScheme
+    val format = remember { NumberFormat.getIntegerInstance() }
+    TextField(
+        value = state.input,
+        onValueChange = actions.onInputChange,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp).testTag("input"),
+        textStyle = InputTextStyle.copy(color = scheme.onSurface),
+        placeholder = { Text(stringResource(R.string.input_placeholder), style = InputTextStyle, color = scheme.onSurfaceVariant.copy(alpha = 0.7f)) },
+        isError = state.isOverLimit,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent,
+            errorContainerColor = Color.Transparent,
+            disabledContainerColor = Color.Transparent,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            errorIndicatorColor = Color.Transparent,
+        ),
+        minLines = 5,
+    )
+    Text(
+        text = stringResource(R.string.char_count, format.format(state.charCount), format.format(state.maxChars)),
+        style = MaterialTheme.typography.labelMedium,
+        color = if (state.isOverLimit) scheme.error else scheme.onSurfaceVariant,
+        modifier = Modifier.align(Alignment.End).padding(horizontal = 20.dp).testTag("charCount"),
+    )
 }
 
 @Composable
@@ -322,7 +363,7 @@ private fun TranslateButton(state: TranslatorUiState, actions: TranslatorActions
             if (state.isLoading) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                 Spacer(Modifier.width(12.dp))
-                Text(stringResource(R.string.translating))
+                Text(stringResource(if (state.isImageMode) R.string.translating_image else R.string.translating))
             } else {
                 Icon(Icons.Outlined.Translate, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
@@ -346,7 +387,13 @@ private fun ResultSection(state: TranslatorUiState, actions: TranslatorActions) 
         when (translation) {
             TranslationUiState.Idle -> PlaceholderCard()
             TranslationUiState.Loading -> LoadingCard(state.targetLanguage)
-            is TranslationUiState.Success -> ResultCard(translation.translation, isStale = translation.translation.originalText != state.input, onCopied = actions.onCopied)
+            is TranslationUiState.Success -> ResultCard(
+                translation.translation,
+                isStale = state.isResultStale,
+                fromImage = translation.image != null,
+                staleMessage = if (translation.image != null || state.isImageMode) R.string.translation_stale_image else R.string.translation_stale,
+                onCopied = actions.onCopied,
+            )
             is TranslationUiState.Error -> ErrorCard(translation, onRetry = actions.onRetry)
         }
     }
@@ -403,7 +450,7 @@ private fun LoadingCard(targetLanguage: String) {
 }
 
 @Composable
-private fun ResultCard(translation: Translation, isStale: Boolean, onCopied: () -> Unit) {
+private fun ResultCard(translation: Translation, isStale: Boolean, fromImage: Boolean, staleMessage: Int, onCopied: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val clipboard = LocalClipboardManager.current
     Card(
@@ -429,6 +476,19 @@ private fun ResultCard(translation: Translation, isStale: Boolean, onCopied: () 
                 LanguagePill(translation.targetLanguage, scheme.primaryContainer, scheme.onPrimaryContainer)
             }
             Spacer(Modifier.height(14.dp))
+            if (fromImage) {
+                Text(stringResource(R.string.text_in_image), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                Spacer(Modifier.height(4.dp))
+                SelectionContainer {
+                    Text(
+                        translation.originalText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("imageText"),
+                    )
+                }
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+            }
             SelectionContainer {
                 Text(
                     translation.translatedText,
@@ -439,7 +499,7 @@ private fun ResultCard(translation: Translation, isStale: Boolean, onCopied: () 
             }
             if (isStale) {
                 Spacer(Modifier.height(8.dp))
-                Text(stringResource(R.string.translation_stale), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Text(stringResource(staleMessage), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(16.dp))
             FilledTonalButton(
@@ -485,6 +545,56 @@ private fun ErrorCard(error: TranslationUiState.Error, onRetry: () -> Unit) {
             }
         }
     }
+}
+
+/** The picked photo, shown instead of the text field. The preview is decoded small, off the main thread. */
+@Composable
+private fun ImageInput(uri: String, targetLanguage: String, enabled: Boolean, onRemove: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val maxPx = with(LocalDensity.current) { 360.dp.roundToPx() }
+    val preview by produceState<ImageBitmap?>(initialValue = null, uri) { value = loadPreview(context, uri, maxPx) }
+
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 160.dp, max = 280.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(scheme.surfaceContainerHigh)
+                .testTag("imagePreview"),
+            contentAlignment = Alignment.Center,
+        ) {
+            val bitmap = preview
+            if (bitmap != null) {
+                Image(
+                    bitmap,
+                    contentDescription = stringResource(R.string.selected_image),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
+                )
+            } else {
+                Icon(Icons.Outlined.Photo, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(40.dp))
+            }
+            FilledTonalIconButton(
+                onClick = onRemove,
+                enabled = enabled,
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).testTag("removeImage"),
+            ) {
+                Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.remove_image))
+            }
+        }
+        Text(
+            stringResource(R.string.image_hint, targetLanguage),
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+        )
+    }
+}
+
+private suspend fun loadPreview(context: Context, uri: String, maxPx: Int): ImageBitmap? = withContext(Dispatchers.IO) {
+    runCatching { decodeScaled(context, android.net.Uri.parse(uri), maxPx).asImageBitmap() }.getOrNull()
 }
 
 @Composable

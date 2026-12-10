@@ -19,10 +19,17 @@
     <string name="translate">Translate</string>
     <string name="translating">Translating…</string>
     <string name="cancel">Cancel</string>
+    <string name="add_image">Translate text in a photo</string>
+    <string name="remove_image">Remove image</string>
+    <string name="selected_image">Selected image</string>
+    <string name="image_hint">Text in this image will be translated into %1$s.</string>
+    <string name="translating_image">Reading image…</string>
+    <string name="text_in_image">Text found in the image</string>
+    <string name="translation_stale_image">A different image is selected. Tap Translate to update.</string>
 
     <string name="result_label">%1$s</string>
     <string name="result_placeholder_title">Your translation will appear here</string>
-    <string name="result_placeholder_body">Pick the languages, enter some text and tap Translate.</string>
+    <string name="result_placeholder_body">Pick the languages, enter some text or add a photo, and tap Translate.</string>
     <string name="copy_translation">Copy translation</string>
     <string name="copied">Translation copied</string>
     <string name="translation_stale">The text changed. Tap Translate to update.</string>
@@ -43,4 +50,8 @@
     <string name="error_unauthorized">This app isn\'t authorised to use the translation service.</string>
     <string name="error_failed">Unable to translate your text. Please try again.</string>
     <string name="error_unknown">Something went wrong. Please try again.</string>
+    <string name="error_unsupported_image">This image format isn\'t supported. Please choose a photo or screenshot.</string>
+    <string name="error_image_too_large">The image is too large. Please choose a smaller one.</string>
+    <string name="error_no_text_in_image">We couldn\'t find any text in this image.</string>
+    <string name="error_image_unreadable">Couldn\'t open this image. Please pick it again.</string>
 </resources>
