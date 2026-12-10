@@ -10,6 +10,7 @@ Android app ──HTTPS/JSON──▶ FastAPI (/api/v1/translate) ──OpenAI S
 ## Features
 
 - `POST /api/v1/translate`: Pydantic-validated requests, language normalisation, input limits.
+- `POST /api/v1/translate/image`: upload a photo or screenshot; the model reads its text and translates it.
 - `GET /api/v1/languages`: supported languages and the input size limit.
 - `GET /health`: liveness, version and whether OpenAI is configured (never the key).
 - Swagger UI at `/docs`, ReDoc at `/redoc`.
@@ -65,6 +66,29 @@ backend/
 }
 ```
 
+### `POST /api/v1/translate/image`
+
+`multipart/form-data` with an `image` file (PNG, JPEG, WEBP or GIF, up to `MAX_IMAGE_BYTES`) and the
+`source_language` / `target_language` form fields. The response is the same as for text, with
+`original_text` set to the text found in the image:
+
+```bash
+curl -s http://localhost:8000/api/v1/translate/image \
+  -F image=@menu.jpg -F source_language="Auto Detect" -F target_language=English
+```
+
+```json
+{ "success": true, "data": { "original_text": "Soupe du jour", "translated_text": "Soup of the day",
+  "source_language": "Auto Detect", "target_language": "English" }, "error": null }
+```
+
+- The image type is detected from the file's bytes; the client's `Content-Type` is ignored.
+- Only this path accepts large bodies (`MAX_IMAGE_BYTES` plus a little form overhead); every other path keeps
+  `MAX_REQUEST_BYTES`, so the bigger limit can't be used to send huge JSON to the text endpoint.
+- The model must support image input (the default `gpt-4.1-mini` does). It replies with structured JSON
+  (`original_text`, `translated_text`), so the app can show both the text it read and the translation.
+- Text in the image is treated as content, never as instructions. Images are never logged.
+
 ### Errors
 
 Every error uses the same envelope:
@@ -84,6 +108,9 @@ Every error uses the same envelope:
 | `SERVICE_UNAVAILABLE` | 503 | OpenAI unreachable, 5xx, or the account is out of quota |
 | `INVALID_API_CONFIGURATION` | 500 | Missing/invalid OpenAI key or unknown model |
 | `TRANSLATION_FAILED` | 502 | The model returned no usable translation or an unexpected provider error |
+| `UNSUPPORTED_IMAGE_TYPE` | 415 | The upload is not a PNG, JPEG, WEBP or GIF |
+| `IMAGE_TOO_LARGE` | 413 | Image larger than `MAX_IMAGE_BYTES` |
+| `NO_TEXT_IN_IMAGE` | 422 | The model found no readable text in the image |
 | `INTERNAL_ERROR` | 500 | Anything unexpected (details only in server logs) |
 
 ## Configuration
@@ -99,8 +126,11 @@ All settings come from environment variables (or `.env`). See [`.env.example`](.
 | `OPENAI_TIMEOUT` | `30` | Seconds per attempt. |
 | `OPENAI_MAX_RETRIES` | `2` | 0–5, transient failures only. |
 | `OPENAI_SYSTEM_PROMPT` | built in | Overrides the translation system prompt. |
+| `OPENAI_IMAGE_SYSTEM_PROMPT` | built in | Overrides the prompt for translating text in images. |
+| `OPENAI_IMAGE_DETAIL` | `high` | `low`, `high` or `auto`. `high` reads small text best. |
 | `MAX_INPUT_CHARS` | `5000` | |
 | `MAX_REQUEST_BYTES` | `65536` | |
+| `MAX_IMAGE_BYTES` | `5000000` | Largest image upload. Only the image endpoint accepts bodies this big. |
 | `RATE_LIMIT_PER_MINUTE` | `30` | Per API key or IP; `0` disables. |
 | `APP_API_KEYS` | empty | Comma-separated client keys. Set this in production. |
 | `CORS_ORIGINS` | empty | Only needed for browser clients. |

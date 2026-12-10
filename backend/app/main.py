@@ -22,7 +22,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
         version=__version__,
-        description="Translates text with OpenAI for the LinguaAI Android app. The OpenAI key stays on the server.",
+        description="Translates text and the text in images with OpenAI for the LinguaAI Android app. The OpenAI key stays on the server.",
         docs_url="/docs",
         redoc_url="/redoc",
     )

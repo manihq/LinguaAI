@@ -165,3 +165,53 @@ def test_backoff_delay_is_bounded_and_grows():
     policy = RetryPolicy(max_retries=5, base_delay=0.5, max_delay=4)
     for attempt in range(8):
         assert 0 <= policy.delay_for(attempt) <= min(4, 0.5 * 2**attempt)
+
+
+DATA_URL = "data:image/png;base64,iVBORw0KGgo="
+
+
+def test_image_request_sends_the_image_and_asks_for_structured_output():
+    reply = '{"original_text": "EXIT", "translated_text": "Sortie"}'
+    service, responses, _ = make_service([ok(reply)], openai_model="vision-model", openai_image_detail="low")
+    assert run(service.generate_from_image("SYSTEM", "INPUT", DATA_URL)) == reply
+
+    call = responses.calls[0]
+    assert call["model"] == "vision-model"
+    assert call["instructions"] == "SYSTEM"
+    assert call["input"] == [
+        {
+            "role": "user",
+            "content": [
+                {"type": "input_text", "text": "INPUT"},
+                {"type": "input_image", "image_url": DATA_URL, "detail": "low"},
+            ],
+        }
+    ]
+    text_format = call["text"]["format"]
+    assert text_format["type"] == "json_schema"
+    assert text_format["strict"] is True
+    assert set(text_format["schema"]["required"]) == {"original_text", "translated_text"}
+
+
+def test_text_requests_do_not_ask_for_structured_output():
+    service, responses, _ = make_service([ok()])
+    run(service.generate("s", "i"))
+    assert "text" not in responses.calls[0]
+
+
+def test_image_requests_share_retries_and_error_mapping():
+    service, responses, sleeps = make_service(
+        [openai.APITimeoutError(request=REQUEST), ok('{"original_text": "a", "translated_text": "b"}')], openai_max_retries=1
+    )
+    assert run(service.generate_from_image("s", "i", DATA_URL)).startswith("{")
+    assert len(responses.calls) == 2
+    assert len(sleeps) == 1
+
+    service, _, _ = make_service([status_error(openai.AuthenticationError, 401)])
+    with pytest.raises(InvalidConfigurationError):
+        run(service.generate_from_image("s", "i", DATA_URL))
+
+
+def test_image_detail_setting_is_validated():
+    with pytest.raises(ValueError):
+        make_settings(openai_image_detail="ultra")

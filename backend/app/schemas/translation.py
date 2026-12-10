@@ -2,6 +2,7 @@
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.images import SUPPORTED_IMAGE_TYPES
 from app.core.languages import AUTO_DETECT, SUPPORTED_LANGUAGES
 
 
@@ -34,6 +35,8 @@ class LanguagesData(BaseModel):
     auto_detect: str = AUTO_DETECT
     languages: list[str] = Field(default_factory=lambda: list(SUPPORTED_LANGUAGES))
     max_input_chars: int
+    max_image_bytes: int
+    image_types: list[str] = Field(default_factory=lambda: list(SUPPORTED_IMAGE_TYPES))
 
 
 class HealthData(BaseModel):

@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -12,14 +14,22 @@ class FakeGenerator:
 
     def __init__(self, reply: str = "நீங்கள் எப்படி இருக்கிறீர்கள்?") -> None:
         self.reply = reply
+        self.image_reply = json.dumps({"original_text": "EXIT", "translated_text": "வெளியேறு"}, ensure_ascii=False)
         self.error: Exception | None = None
         self.calls: list[tuple[str, str]] = []
+        self.image_calls: list[tuple[str, str, str]] = []
 
     async def generate(self, instructions: str, user_input: str) -> str:
         self.calls.append((instructions, user_input))
         if self.error is not None:
             raise self.error
         return self.reply
+
+    async def generate_from_image(self, instructions: str, user_input: str, image_data_url: str) -> str:
+        self.image_calls.append((instructions, user_input, image_data_url))
+        if self.error is not None:
+            raise self.error
+        return self.image_reply
 
 
 def make_settings(**overrides) -> Settings:

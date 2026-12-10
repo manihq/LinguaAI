@@ -18,6 +18,10 @@ logger = logging.getLogger("app.access")
 _VALID_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 # Paths that never require an API key.
 PUBLIC_PATHS = {"/health", "/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"}
+# The only endpoint that accepts large bodies (image uploads). Everything else keeps MAX_REQUEST_BYTES.
+IMAGE_UPLOAD_PATH = "/api/v1/translate/image"
+# Room for the multipart boundaries and the language form fields around the image.
+MULTIPART_OVERHEAD_BYTES = 16_384
 
 
 def _header(scope: Scope, name: bytes) -> str | None:
@@ -52,11 +56,12 @@ class RequestContextMiddleware:
             await send(message)
 
         try:
-            rejection = self._check_auth(scope) or self._check_declared_size(scope)
+            limit = self._body_limit(scope)
+            rejection = self._check_auth(scope) or self._check_declared_size(scope, limit)
             if rejection is not None:
                 await rejection(scope, receive, send_with_id)
                 return
-            await self.app(scope, self._limited_receive(receive), send_with_id)
+            await self.app(scope, self._limited_receive(receive, limit), send_with_id)
         except RequestTooLargeError as exc:
             await error_response(exc.status_code, exc.code.value, exc.message)(scope, receive, send_with_id)
         finally:
@@ -82,17 +87,21 @@ class RequestContextMiddleware:
         exc = UnauthorizedError()
         return error_response(exc.status_code, exc.code.value, exc.message)
 
-    def _check_declared_size(self, scope: Scope):
+    def _body_limit(self, scope: Scope) -> int:
+        if scope.get("path") == IMAGE_UPLOAD_PATH:
+            return self.settings.max_image_bytes + MULTIPART_OVERHEAD_BYTES
+        return self.settings.max_request_bytes
+
+    def _check_declared_size(self, scope: Scope, limit: int):
         length = _header(scope, b"content-length")
-        if length and length.isdigit() and int(length) > self.settings.max_request_bytes:
+        if length and length.isdigit() and int(length) > limit:
             exc = RequestTooLargeError()
             return error_response(exc.status_code, exc.code.value, exc.message)
         return None
 
-    def _limited_receive(self, receive: Receive) -> Receive:
+    def _limited_receive(self, receive: Receive, limit: int) -> Receive:
         # Also enforce the limit while streaming, for chunked bodies without Content-Length.
         received = 0
-        limit = self.settings.max_request_bytes
 
         async def wrapped() -> Message:
             nonlocal received
