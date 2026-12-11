@@ -1,5 +1,6 @@
 package com.manihq.linguaai
 
+import com.manihq.linguaai.data.image.PreparedImage
 import com.manihq.linguaai.data.remote.ErrorMapper
 import com.manihq.linguaai.data.remote.TranslationApi
 import com.manihq.linguaai.data.repository.DefaultTranslationRepository
@@ -19,6 +20,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import retrofit2.Retrofit
@@ -125,6 +127,58 @@ class TranslationRepositoryTest {
     fun `dropped connection is a network error`() = runTest {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
         assertEquals(TranslationResult.Failure(ErrorType.NETWORK_ERROR), repository.translate("Hi", "English", "Tamil"))
+    }
+
+    @Test
+    fun `image translation uploads a multipart form and parses the usual envelope`() = runTest {
+        enqueue(
+            200,
+            """{"success":true,"data":{"original_text":"EXIT","translated_text":"வெளியேறு",
+               "source_language":"Auto Detect","target_language":"Tamil"},"error":null}""",
+        )
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0x01, 0x02, 0x03)
+        val result = repository.translateImage(PreparedImage(jpeg, "image/jpeg"), "Auto Detect", "Tamil")
+        assertEquals(TranslationResult.Success(Translation("EXIT", "வெளியேறு", "Auto Detect", "Tamil")), result)
+
+        val request = server.takeRequest()
+        assertEquals("/api/v1/translate/image", request.path)
+        assertEquals("POST", request.method)
+        assertTrue(request.getHeader("Content-Type")!!.startsWith("multipart/form-data; boundary="))
+        val body = request.body.readByteArray()
+        val text = String(body, Charsets.ISO_8859_1)
+        assertTrue(text.contains("""Content-Disposition: form-data; name="image"; filename="image.jpg""""))
+        assertTrue(text.contains("Content-Type: image/jpeg"))
+        assertTrue(text.contains("""name="source_language""""))
+        assertTrue(text.contains("Auto Detect"))
+        assertTrue(text.contains("""name="target_language""""))
+        assertTrue("image bytes are sent unchanged", text.contains(String(jpeg, Charsets.ISO_8859_1)))
+    }
+
+    @Test
+    fun `image error codes map to image error types`() = runTest {
+        val cases = listOf(
+            415 to "UNSUPPORTED_IMAGE_TYPE" to ErrorType.UNSUPPORTED_IMAGE,
+            413 to "IMAGE_TOO_LARGE" to ErrorType.IMAGE_TOO_LARGE,
+            422 to "NO_TEXT_IN_IMAGE" to ErrorType.NO_TEXT_IN_IMAGE,
+            504 to "TRANSLATION_TIMEOUT" to ErrorType.TRANSLATION_TIMEOUT,
+        )
+        val image = PreparedImage(byteArrayOf(1, 2, 3), "image/jpeg")
+        for ((statusAndCode, expected) in cases) {
+            val (status, code) = statusAndCode
+            enqueue(status, """{"success":false,"data":null,"error":{"code":"$code","message":"raw","details":null}}""")
+            assertEquals(code, TranslationResult.Failure(expected), repository.translateImage(image, "English", "Tamil"))
+        }
+        enqueue(415, "<html>Unsupported Media Type</html>")
+        assertEquals(TranslationResult.Failure(ErrorType.UNSUPPORTED_IMAGE), repository.translateImage(image, "English", "Tamil"))
+    }
+
+    @Test
+    fun `image upload over a dropped connection is a network error`() = runTest {
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START))
+        assertEquals(
+            TranslationResult.Failure(ErrorType.NETWORK_ERROR),
+            repository.translateImage(PreparedImage(byteArrayOf(1), "image/jpeg"), "English", "Tamil"),
+        )
     }
 
     @Test

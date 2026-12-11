@@ -1,6 +1,8 @@
 package com.manihq.linguaai.di
 
 import com.manihq.linguaai.BuildConfig
+import com.manihq.linguaai.data.image.AndroidImageReader
+import com.manihq.linguaai.data.image.ImageReader
 import com.manihq.linguaai.data.network.ApiKeyInterceptor
 import com.manihq.linguaai.data.network.ConnectivityNetworkMonitor
 import com.manihq.linguaai.data.network.NetworkMonitor
@@ -28,6 +30,10 @@ import javax.inject.Singleton
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class IoDispatcher
+
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class DefaultDispatcher
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -76,6 +82,10 @@ object NetworkModule {
     @Provides
     @IoDispatcher
     fun provideIoDispatcher(): CoroutineDispatcher = Dispatchers.IO
+
+    @Provides
+    @DefaultDispatcher
+    fun provideDefaultDispatcher(): CoroutineDispatcher = Dispatchers.Default
 }
 
 @Module
@@ -86,4 +96,7 @@ abstract class DataModule {
 
     @Binds
     abstract fun bindNetworkMonitor(impl: ConnectivityNetworkMonitor): NetworkMonitor
+
+    @Binds
+    abstract fun bindImageReader(impl: AndroidImageReader): ImageReader
 }

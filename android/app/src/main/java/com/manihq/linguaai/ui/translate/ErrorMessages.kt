@@ -18,4 +18,8 @@ fun ErrorType.messageRes(): Int = when (this) {
     ErrorType.UNAUTHORIZED -> R.string.error_unauthorized
     ErrorType.TRANSLATION_FAILED -> R.string.error_failed
     ErrorType.UNKNOWN_ERROR -> R.string.error_unknown
+    ErrorType.UNSUPPORTED_IMAGE -> R.string.error_unsupported_image
+    ErrorType.IMAGE_TOO_LARGE -> R.string.error_image_too_large
+    ErrorType.NO_TEXT_IN_IMAGE -> R.string.error_no_text_in_image
+    ErrorType.IMAGE_UNREADABLE -> R.string.error_image_unreadable
 }

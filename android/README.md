@@ -45,6 +45,15 @@ TranslationApi (Retrofit + kotlinx.serialization)  ──▶  OkHttp (timeouts, 
 | Models | `data/remote/Dtos.kt` (wire format, matches the backend), `domain/` (app models) |
 | Errors | `data/remote/ErrorMapper.kt` (backend codes, HTTP statuses, exceptions → `ErrorType`) |
 
+### Translating images
+
+Tap the photo button on the input card to pick an image with the system photo picker (no storage permission).
+The image replaces the text field; Translate uploads it to `POST /api/v1/translate/image`, and the result card
+shows the text found in the image above its translation. Before upload, `data/image/AndroidImageReader` decodes
+the photo at most 2048 px on its long edge (without loading the full-resolution bitmap) and re-encodes it as
+JPEG under 4 MB. That keeps uploads small, applies the EXIF rotation, strips location metadata and converts
+HEIC photos. Decoding runs on `Dispatchers.IO` and encoding on `Dispatchers.Default`.
+
 Dependency injection uses Hilt. Requests run on `Dispatchers.IO`; cancelling the ViewModel job (Cancel button,
 leaving the screen) cancels the HTTP call.
 
@@ -59,6 +68,10 @@ leaving the screen) cancels the HTTP call.
 | `SERVICE_UNAVAILABLE` | Translation service is temporarily unavailable. |
 | `INVALID_API_CONFIGURATION` | Translation service configuration error. |
 | `TRANSLATION_FAILED` | Unable to translate your text. Please try again. |
+| `UNSUPPORTED_IMAGE_TYPE` | This image format isn't supported. Please choose a photo or screenshot. |
+| `IMAGE_TOO_LARGE` | The image is too large. Please choose a smaller one. |
+| `NO_TEXT_IN_IMAGE` | We couldn't find any text in this image. |
+| Image can't be opened on the device | Couldn't open this image. Please pick it again. |
 | anything else | Something went wrong. Please try again. |
 
 ## Configuration

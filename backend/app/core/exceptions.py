@@ -14,6 +14,9 @@ class ErrorCode(StrEnum):
     SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
     INVALID_API_CONFIGURATION = "INVALID_API_CONFIGURATION"
     TRANSLATION_FAILED = "TRANSLATION_FAILED"
+    UNSUPPORTED_IMAGE_TYPE = "UNSUPPORTED_IMAGE_TYPE"
+    IMAGE_TOO_LARGE = "IMAGE_TOO_LARGE"
+    NO_TEXT_IN_IMAGE = "NO_TEXT_IN_IMAGE"
     INTERNAL_ERROR = "INTERNAL_ERROR"
 
 
@@ -97,3 +100,21 @@ class TranslationFailedError(AppError):
     status_code = 502
     message = "We couldn't translate your text. Please try again."
     retryable = True
+
+
+class UnsupportedImageTypeError(AppError):
+    code = ErrorCode.UNSUPPORTED_IMAGE_TYPE
+    status_code = 415
+    message = "This image format isn't supported. Please use a PNG, JPEG, WEBP or GIF image."
+
+
+class ImageTooLargeError(AppError):
+    code = ErrorCode.IMAGE_TOO_LARGE
+    status_code = 413
+    message = "The image is too large. Please choose a smaller image."
+
+
+class NoTextInImageError(AppError):
+    code = ErrorCode.NO_TEXT_IN_IMAGE
+    status_code = 422
+    message = "We couldn't find any text in this image."

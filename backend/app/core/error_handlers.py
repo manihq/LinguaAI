@@ -45,6 +45,8 @@ async def validation_error_handler(_: Request, exc: RequestValidationError) -> J
     message = "Please check your request and try again."
     if any(d["field"] == "text" for d in details):
         message = "Please enter some text to translate."
+    elif any(d["field"] == "image" for d in details):
+        message = "Please choose an image to translate."
     elif any(d["field"].endswith("_language") for d in details):
         message = "Please choose valid source and target languages."
     return error_response(422, ErrorCode.VALIDATION_ERROR.value, message, details)

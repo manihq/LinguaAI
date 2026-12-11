@@ -29,6 +29,22 @@ class TextGenerator(Protocol):
 
     async def generate(self, instructions: str, user_input: str) -> str: ...
 
+    async def generate_from_image(self, instructions: str, user_input: str, image_data_url: str) -> str:
+        """Returns the model's JSON reply matching IMAGE_TRANSLATION_SCHEMA."""
+        ...
+
+
+# Structured output for image translation: the text read from the image and its translation.
+IMAGE_TRANSLATION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "original_text": {"type": "string", "description": "All text in the image, exactly as written, in reading order."},
+        "translated_text": {"type": "string", "description": "original_text translated into the target language."},
+    },
+    "required": ["original_text", "translated_text"],
+    "additionalProperties": False,
+}
+
 
 @dataclass(frozen=True)
 class RetryPolicy:
@@ -120,12 +136,24 @@ class OpenAIService:
             self._client = None
 
     async def generate(self, instructions: str, user_input: str) -> str:
+        return await self._generate(instructions, user_input)
+
+    async def generate_from_image(self, instructions: str, user_input: str, image_data_url: str) -> str:
+        content = [
+            {"type": "input_text", "text": user_input},
+            {"type": "input_image", "image_url": image_data_url, "detail": self._settings.openai_image_detail},
+        ]
+        text_format = {"format": {"type": "json_schema", "name": "image_translation", "strict": True, "schema": IMAGE_TRANSLATION_SCHEMA}}
+        return await self._generate(instructions, [{"role": "user", "content": content}], text_format)
+
+    async def _generate(self, instructions: str, user_input: str | list[dict[str, Any]], text_format: dict[str, Any] | None = None) -> str:
+        """Sends one request with retries. Shared by text and image translation."""
         if self._client is None:
             raise InvalidConfigurationError()
         attempt = 0
         while True:
             try:
-                return await self._request(instructions, user_input)
+                return await self._request(instructions, user_input, text_format)
             except openai.BadRequestError as exc:
                 # Some models (e.g. reasoning models) reject `temperature`. Retry once without it.
                 if self._send_temperature and "temperature" in str(exc).lower():
@@ -146,7 +174,7 @@ class OpenAIService:
                 logger.error("OpenAI request failed", extra={"error_type": type(exc).__name__, "attempts": attempt + 1})
                 raise map_openai_error(exc) from exc
 
-    async def _request(self, instructions: str, user_input: str) -> str:
+    async def _request(self, instructions: str, user_input: str | list[dict[str, Any]], text_format: dict[str, Any] | None = None) -> str:
         params: dict[str, Any] = {
             "model": self._settings.openai_model,
             "instructions": instructions,
@@ -156,6 +184,8 @@ class OpenAIService:
         }
         if self._send_temperature:
             params["temperature"] = self._settings.openai_temperature
+        if text_format is not None:
+            params["text"] = text_format
         response = await self._client.responses.create(**params)
         text = (getattr(response, "output_text", None) or "").strip()
         if not text:
