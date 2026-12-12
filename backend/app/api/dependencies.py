@@ -5,7 +5,7 @@ from functools import lru_cache
 from fastapi import Depends, Request
 
 from app.config import Settings, get_settings
-from app.middleware.rate_limit import SlidingWindowRateLimiter, client_key
+from app.middleware.rate_limit import SlidingWindowRateLimiter, api_key_bucket, client_key
 from app.services.openai_service import OpenAIService, TextGenerator
 from app.services.translation_service import TranslationService
 
@@ -31,9 +31,19 @@ def get_rate_limiter() -> SlidingWindowRateLimiter:
     return SlidingWindowRateLimiter(get_settings().rate_limit_per_minute)
 
 
+@lru_cache
+def get_key_rate_limiter() -> SlidingWindowRateLimiter:
+    return SlidingWindowRateLimiter(get_settings().rate_limit_per_key_per_minute)
+
+
 async def enforce_rate_limit(
     request: Request,
     settings: Settings = Depends(get_settings),
     limiter: SlidingWindowRateLimiter = Depends(get_rate_limiter),
+    key_limiter: SlidingWindowRateLimiter = Depends(get_key_rate_limiter),
 ) -> None:
+    # Per user first, so one heavy user is stopped before they use up the app-wide allowance.
     await limiter.check(client_key(request, settings))
+    bucket = api_key_bucket(request, settings)
+    if bucket is not None:
+        await key_limiter.check(bucket)

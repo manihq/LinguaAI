@@ -1,9 +1,11 @@
-"""In-memory sliding-window rate limiter keyed by API key or client IP.
+"""In-memory sliding-window rate limiter keyed by client IP (and API key, when one is used).
 
 Good for a single instance. When running several replicas, put a shared limiter (API gateway, Redis) in front.
 """
 
 import asyncio
+import hashlib
+import ipaddress
 import math
 import time
 from collections import defaultdict, deque
@@ -42,12 +44,50 @@ class SlidingWindowRateLimiter:
             del self._hits[key]
 
 
+def key_id(api_key: str) -> str:
+    """Short, stable id for an API key: never the key itself, and unique per key (unlike its last characters)."""
+    return hashlib.sha256(api_key.encode()).hexdigest()[:12]
+
+
+def client_ip(request: Request, settings: Settings) -> str:
+    """The caller's IP address.
+
+    Without trusted proxies this is the TCP peer. Behind ``TRUSTED_PROXY_HOPS`` proxies, each proxy appends the
+    address it received the request from to ``X-Forwarded-For``, so the client is the N-th entry from the right.
+    Entries further left were written by the client and can be anything, so they are never used.
+    """
+    peer = request.client.host if request.client else "unknown"
+    hops = settings.trusted_proxy_hops
+    if hops <= 0:
+        return peer
+    forwarded = [part.strip() for header in request.headers.getlist("x-forwarded-for") for part in header.split(",")]
+    forwarded = [part for part in forwarded if part]
+    if len(forwarded) < hops:
+        # The request didn't come through all of our proxies; don't trust any of the header.
+        return peer
+    candidate = forwarded[-hops]
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return peer
+
+
 def client_key(request: Request, settings: Settings) -> str:
+    """Rate-limit bucket for one user.
+
+    A valid API key identifies the client *app*, which every install shares, so it is combined with the user's IP:
+    users of the same app don't share a bucket, and the same IP using two apps (keys) gets one bucket per app.
+    """
+    ip = client_ip(request, settings)
     api_key = request.headers.get("x-api-key")
     if api_key and api_key in settings.api_keys:
-        return f"key:{api_key[-6:]}"
-    if settings.trust_proxy_headers:
-        forwarded = request.headers.get("x-forwarded-for")
-        if forwarded:
-            return f"ip:{forwarded.split(',')[0].strip()}"
-    return f"ip:{request.client.host if request.client else 'unknown'}"
+        return f"key:{key_id(api_key)}:ip:{ip}"
+    return f"ip:{ip}"
+
+
+def api_key_bucket(request: Request, settings: Settings) -> str | None:
+    """Bucket shared by every user of one API key (for the optional per-key cost cap), or None without a valid key."""
+    api_key = request.headers.get("x-api-key")
+    if api_key and api_key in settings.api_keys:
+        return f"key:{key_id(api_key)}"
+    return None

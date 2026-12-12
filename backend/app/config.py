@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_SYSTEM_PROMPT = """You are a professional multilingual translation engine.
@@ -61,9 +61,15 @@ class Settings(BaseSettings):
     max_request_bytes: int = Field(default=65_536, ge=1024, le=5_000_000)
     # Largest accepted image upload. Only /api/v1/translate/image accepts bodies this big.
     max_image_bytes: int = Field(default=5_000_000, ge=10_000, le=20_000_000)
+    # Per user: per API key + client IP, or per IP without a key.
     rate_limit_per_minute: int = Field(default=30, ge=0, le=100_000)
+    # Optional cost cap shared by every user of one API key. 0 disables it.
+    rate_limit_per_key_per_minute: int = Field(default=0, ge=0, le=1_000_000)
     app_api_keys: str = ""
     cors_origins: str = ""
+    # Number of your own reverse proxies in front of the app. The client IP is the N-th X-Forwarded-For entry
+    # from the right; 0 ignores the header. TRUST_PROXY_HEADERS=true is kept as shorthand for 1.
+    trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
     trust_proxy_headers: bool = False
 
     # Logging
@@ -74,6 +80,12 @@ class Settings(BaseSettings):
     @classmethod
     def _blank_key_is_none(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
+
+    @model_validator(mode="after")
+    def _legacy_trust_proxy_headers(self) -> "Settings":
+        if self.trust_proxy_headers and self.trusted_proxy_hops == 0:
+            self.trusted_proxy_hops = 1
+        return self
 
     @field_validator("log_level")
     @classmethod
