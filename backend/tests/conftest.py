@@ -3,7 +3,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.dependencies import get_rate_limiter, get_text_generator
+from app.api.dependencies import get_key_rate_limiter, get_rate_limiter, get_text_generator
 from app.config import Settings, get_settings
 from app.main import create_app
 from app.middleware.rate_limit import SlidingWindowRateLimiter
@@ -52,6 +52,8 @@ def build_client(generator):
         app.dependency_overrides[get_text_generator] = lambda: generator
         limiter = SlidingWindowRateLimiter(settings.rate_limit_per_minute)
         app.dependency_overrides[get_rate_limiter] = lambda: limiter
+        key_limiter = SlidingWindowRateLimiter(settings.rate_limit_per_key_per_minute)
+        app.dependency_overrides[get_key_rate_limiter] = lambda: key_limiter
         return TestClient(app, raise_server_exceptions=False)
 
     return _build

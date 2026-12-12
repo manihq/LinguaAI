@@ -131,10 +131,12 @@ All settings come from environment variables (or `.env`). See [`.env.example`](.
 | `MAX_INPUT_CHARS` | `5000` | |
 | `MAX_REQUEST_BYTES` | `65536` | |
 | `MAX_IMAGE_BYTES` | `5000000` | Largest image upload. Only the image endpoint accepts bodies this big. |
-| `RATE_LIMIT_PER_MINUTE` | `30` | Per API key or IP; `0` disables. |
+| `RATE_LIMIT_PER_MINUTE` | `30` | Per user: per client IP, combined with the API key when one is sent. `0` disables. |
+| `RATE_LIMIT_PER_KEY_PER_MINUTE` | `0` | Optional cost cap shared by all users of one API key. `0` disables. |
 | `APP_API_KEYS` | empty | Comma-separated client keys. Set this in production. |
 | `CORS_ORIGINS` | empty | Only needed for browser clients. |
-| `TRUST_PROXY_HEADERS` | `false` | Use `X-Forwarded-For` for client IPs behind your own proxy. |
+| `TRUSTED_PROXY_HOPS` | `0` | Number of your own reverse proxies in front of the app. The client IP is taken from the N-th `X-Forwarded-For` entry from the right; entries further left are written by the client and ignored. `0` ignores the header. |
+| `TRUST_PROXY_HEADERS` | `false` | Older shorthand for `TRUSTED_PROXY_HOPS=1`. |
 | `LOG_LEVEL` | `INFO` | |
 | `LOG_TRANSLATION_CONTENT` | `false` | Logs input and output text. Keep off in production. |
 
@@ -180,8 +182,10 @@ The image runs as a non-root user, has a health check and a read-only filesystem
 2. Run it on any container platform (Cloud Run, ECS/Fargate, Fly.io, Kubernetes, a VM with Docker).
 3. Provide secrets through the platform's secret manager: `OPENAI_API_KEY`, `APP_API_KEYS`.
 4. Terminate TLS in front of the container (platform load balancer or a reverse proxy such as Caddy/Nginx) so
-   the app is only reachable over HTTPS. Set `TRUST_PROXY_HEADERS=true` only behind that proxy.
-5. Set `ENVIRONMENT=production`, keep `LOG_TRANSLATION_CONTENT=false`, and tune `RATE_LIMIT_PER_MINUTE`.
+   the app is only reachable over HTTPS. Set `TRUSTED_PROXY_HOPS` to the number of proxies you run in front of
+   the app (usually `1`), and only if the app can't be reached without going through them.
+5. Set `ENVIRONMENT=production`, keep `LOG_TRANSLATION_CONTENT=false`, and tune `RATE_LIMIT_PER_MINUTE`
+   (per user) and, as a cost cap for the whole app, `RATE_LIMIT_PER_KEY_PER_MINUTE`.
 6. The built-in rate limiter is per instance. With several replicas, add a shared limit at your gateway.
 7. Point health checks at `GET /health`.
 8. Build the Android release with `LINGUAAI_API_BASE_URL=https://your-domain/` and the matching
